@@ -122,6 +122,25 @@ using JSON3
         @test length(suggest(engine, ""; exported_only = true)) == 2
     end
 
+    @testset "Sample ranking by distinct referencing definitions" begin
+        definitions = [
+            (:macro, "@rare", "macro rare(x); x; end"),
+            (:macro, "@common", "macro common(x); x; end"),
+            (:function, "rare", "rare(x) = x"),
+            (:function, "f", "f(x) = (@common x, @common x, rare(x)) # @rare"),
+            (:function, "g", "g(x) = (Demo.@common x, \"@rare\")"),
+        ]
+        engine = build_engine([
+            CodeItem(i, kind, name, "Base", "Base", "demo.jl", i, i, 1, src, "", src, true)
+            for (i, (kind, name, src)) in enumerate(definitions)
+        ])
+        @test engine.references["@common"] == 2
+        @test engine.references["@rare"] == 0
+        @test engine.references["rare"] == 1
+        @test first(suggest(engine, "マクロのサンプル")).item.name == "@common"
+        @test first(suggest(engine, "@rare")).item.name == "@rare"
+    end
+
     @testset "Japanese operations outrank generic array matches" begin
         names = ["getindex", "sort", "sort!", "sum", "mean"]
         engine = build_engine([

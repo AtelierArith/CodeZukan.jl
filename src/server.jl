@@ -21,7 +21,7 @@ function _json_response(data; status::Int = 200)
     )
 end
 
-function _result_to_dict(r::SearchResult)
+function _result_to_dict(r::SearchResult, engine::CodeSearchEngine)
     it = r.item
     return Dict{String, Any}(
         "id" => it.id,
@@ -42,6 +42,7 @@ function _result_to_dict(r::SearchResult)
         "ast_score" => round(r.ast_score; digits = 4),
         "doc_score" => round(r.doc_score; digits = 4),
         "sample_bonus" => round(r.sample_bonus; digits = 4),
+        "reference_count" => engine.references[_short_name(it.name)],
     )
 end
 
@@ -161,7 +162,7 @@ function _make_router(engine::CodeSearchEngine)
                         "expanded_terms" => pq.expanded_terms,
                         "sample_intent" => pq.sample_intent,
                     ),
-                    "results" => [_result_to_dict(r) for r in results],
+                    "results" => [_result_to_dict(r, engine) for r in results],
                 )
             )
         end

@@ -12,7 +12,50 @@ mutable struct CodeSearchEngine <: AbstractSearchEngine
     stats::Dict{String, Any}
     db_path::String
     index_path::String
+    references::Dict{String, Int}
 end
+
+_short_name(name) = occursin('.', name) ? last(split(name, '.')) : name
+
+# Count distinct other definitions mentioning a name. This is lexical usage,
+# not dispatch resolution. For functions require call syntax to avoid counting
+# common argument names such as x, size or length as calls.
+function _reference_counts(items)
+    names = [String(_short_name(item.name)) for item in items]
+    counts = Dict{String, Int}(name => 0 for name in names)
+    calls = Set(name for (item, name) in zip(items, names) if item.kind === :function)
+    seen = Set{String}()
+    for (item, own) in zip(items, names)
+        empty!(seen)
+        macro_label = item.kind === :macro ? chop(own; head = 1, tail = 0) : nothing
+        tokens = JuliaSyntax.tokenize(item.source)
+        for (i, token) in enumerate(tokens)
+            kind = JuliaSyntax.kind(token)
+            if kind == JuliaSyntax.K"MacroName"
+                label = JuliaSyntax.untokenize(token, item.source)
+                name = label == "." ? "@__dot__" : "@" * label
+            elseif kind == JuliaSyntax.K"Identifier"
+                name = JuliaSyntax.untokenize(token, item.source)
+                if name in calls
+                    i == length(tokens) && continue
+                    JuliaSyntax.kind(tokens[i + 1]) == JuliaSyntax.K"(" || continue
+                end
+            else
+                continue
+            end
+            name == own && continue
+            name == macro_label && continue
+            haskey(counts, name) && push!(seen, name)
+        end
+        for name in seen
+            counts[name] += 1
+        end
+    end
+    return counts
+end
+
+CodeSearchEngine(items, index, store, stats, db_path, index_path) =
+    CodeSearchEngine(items, index, store, stats, db_path, index_path, _reference_counts(items))
 
 default_data_dir() = abspath(joinpath(@__DIR__, "..", "data"))
 
@@ -331,6 +374,7 @@ function _search_page(
                  "@" * macro_query[1] : nothing
     pure_sample_browse = (pq.mode === :text) && isempty(pq.expanded_terms) &&
                          (pq.sample_intent || has_kind_filter || !isnothing(pkg_filter) || (exported_only && isempty(pq.raw)))
+    usage_scale = pure_sample_browse ? log1p(maximum(values(engine.references); init = 1)) : 1.0
     raw_low = lowercase(strip(pq.raw))
     expanded_set = Set(lowercase.(pq.expanded_terms))
     inferred_pkg_set = Set(pq.packages)
@@ -374,7 +418,9 @@ function _search_page(
             total += 0.04 * sb
         elseif pure_sample_browse
             # Category sample query (e.g. "構造体のサンプルコードを出して")
-            total = sb
+            # Diminishing returns keep readable, documented examples competitive.
+            uses = engine.references[_short_name(item.name)]
+            total = 0.45 * sb + 0.55 * log1p(uses) / usage_scale
             if !isempty(inferred_pkg_set) && (item.package in inferred_pkg_set)
                 total += 0.20
             end
@@ -427,21 +473,15 @@ function _search_page(
     promoted = Int[]
     if diversify
         seen_name_pkg = Dict{Tuple{String, String}, Int}()
-        seen_pkg_counts = Dict{String, Int}()
         max_per_name = pq.mode === :code ? 2 : 1
-        spread = pure_sample_browse && isnothing(pkg_filter) && isempty(inferred_pkg_set)
-        max_per_pkg = spread ? max(2, cld(topk, 4)) : topk
 
         for (rank, candidate) in enumerate(candidates)
             item = engine.items[candidate[2]]
-            short_name = occursin('.', item.name) ? last(split(item.name, '.')) : item.name
-            key = (item.package, short_name)
+            key = (pure_sample_browse ? "" : item.package, _short_name(item.name))
             name_cnt = get(seen_name_pkg, key, 0)
-            pkg_cnt = get(seen_pkg_counts, item.package, 0)
-            (name_cnt >= max_per_name || pkg_cnt >= max_per_pkg) && continue
+            name_cnt >= max_per_name && continue
             push!(promoted, rank)
             seen_name_pkg[key] = name_cnt + 1
-            seen_pkg_counts[item.package] = pkg_cnt + 1
             length(promoted) == topk && break
         end
     end
