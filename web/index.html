@@ -289,6 +289,36 @@
       gap: 10px;
     }
 
+    .meta-bar:empty { display: none; }
+    .usage {
+      width: 100%;
+      max-width: 600px;
+      margin: 0 auto;
+      padding: 20px clamp(6px, 4%, 24px);
+      color: #b7c2d6;
+      line-height: 1.8;
+      overflow-wrap: anywhere;
+    }
+    .usage h2 { color: var(--text); font-size: 18px; margin-bottom: 5px; }
+    .usage ol { list-style: none; counter-reset: step; margin-top: 18px; }
+    .usage li { position: relative; padding: 13px 0 13px 38px; border-top: 1px solid var(--border); }
+    .usage li::before {
+      counter-increment: step;
+      content: counter(step);
+      position: absolute;
+      left: 0;
+      width: 24px;
+      text-align: center;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border-radius: 50%;
+    }
+    .usage h3 { font-size: 14px; color: var(--text); margin-bottom: 3px; }
+    .usage strong { color: var(--text); font-weight: 600; }
+    .usage code { color: var(--green); font-family: ui-monospace, Menlo, monospace; }
+    .usage-tip { padding: 10px 14px; background: var(--panel); border-radius: 8px; }
+    .usage kbd { padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; color: var(--text); }
+
     .empty-state {
       text-align: center;
       color: var(--muted);
@@ -497,15 +527,32 @@
           </div>
         </div>
 
-        <div class="meta-bar" id="meta-bar" aria-live="polite">
-          <span>左のエディタにコードを入力してください。</span>
-          <span id="timing-info"></span>
-        </div>
+        <div class="meta-bar" id="meta-bar" aria-live="polite"></div>
 
         <div id="results-list">
-          <div class="empty-state">
-            エディタでコードを書くと、Julia の Base / 標準ライブラリから類似したコードをリアルタイムにサジェストします。
-          </div>
+          <section class="usage" id="usage">
+            <h2>CodeZukan.jl の使い方</h2>
+            <p>Julia Base と標準ライブラリから実装を探せます。まずは左のエディタに <code>@show</code> と入力してみてください。</p>
+            <ol>
+              <li>
+                <h3>コードから探す</h3>
+                <p><strong>Live Suggest</strong> がオンなら、入力するたびに似た実装が右側に表示されます。オフのときは「エディタのコードで類似検索」を押します。</p>
+              </li>
+              <li>
+                <h3>名前や日本語で探す</h3>
+                <p>左に <code>show</code> や「配列の重複を取り除く」と入力し、検索したい部分を選択して <strong>Search Selection</strong> を押します。後者では <code>unique</code> が見つかります。</p>
+              </li>
+              <li>
+                <h3>種類やパッケージで絞り込む</h3>
+                <p>上の <strong>Kind</strong> と <strong>Package</strong> で絞り込めます。例えば、左を空にして <strong>Kind</strong> で <code>macro</code> を選ぶと、マクロを一覧できます。<strong>Exported only</strong> でエクスポートされた名前に限定できます。</p>
+              </li>
+              <li>
+                <h3>実装を読んで試す</h3>
+                <p>長い実装は <strong>Expand full code</strong> で展開できます。<strong>Insert → Editor</strong> はカーソル位置に挿入し、<strong>Replace Editor</strong> はエディタの全文を置き換えます。</p>
+              </li>
+            </ol>
+            <p class="usage-tip"><strong>記号の入力</strong>　<code>\sqrt</code> の後に <kbd>Tab</kbd> を押すと <code>√</code> に変換できます。<code>\alpha</code> → <code>α</code>、<code>x\^2</code> → <code>x²</code> も同様です。</p>
+          </section>
         </div>
         <nav id="pagination" aria-label="検索結果のページ"></nav>
       </section>
@@ -516,8 +563,6 @@
   <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.1.1/dist/markdown-it.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/loader.js"></script>
   <script>
-    const initialCode = `function my_sum(xs::AbstractVector{T}) where {T<:Number}\n    acc = zero(T)\n    @inbounds for i in eachindex(xs)\n        acc += xs[i]\n    end\n    return acc\nend\n`;
-
     let editor = null;
     let useFallback = false;
     let debounceTimer = null;
@@ -530,6 +575,7 @@
     const filterExported = document.getElementById('filter-exported');
     const liveSyncEl = document.getElementById('live-sync');
     const resultsList = document.getElementById('results-list');
+    const usage = document.getElementById('usage');
     const pagination = document.getElementById('pagination');
     const metaBar = document.getElementById('meta-bar');
     let unicodeSymbols = {};
@@ -653,13 +699,11 @@
       if (editor || useFallback) return;
       useFallback = true;
       fallbackEl.style.display = 'block';
-      if (!fallbackEl.value) fallbackEl.value = initialCode;
       fallbackEl.addEventListener('input', () => {
         if (liveSyncEl.checked) {
           scheduleSearch(getEditorValue(), 'code');
         }
       });
-      if (!activeSearch) runSearch(fallbackEl.value, 'code');
     }
 
     function initMonaco() {
@@ -703,7 +747,7 @@
             }
           });
           editor = monaco.editor.create(document.getElementById('editor-container'), {
-            value: fallbackEl.value || initialCode,
+            value: fallbackEl.value,
             language: 'julia',
             theme: 'monokai',
             bracketPairColorization: { enabled: false },
@@ -722,8 +766,6 @@
               scheduleSearch(editor.getValue(), 'code');
             }
           });
-
-          if (!activeSearch) runSearch(editor.getValue(), 'code');
         }, function () {
           clearTimeout(fallbackTimeout);
           initFallbackEditor();
@@ -768,7 +810,8 @@
       if (!q && kind === 'all' && pkg === 'all' && !exportedOnly) {
         pagination.replaceChildren();
         metaBar.replaceChildren();
-        resultsList.innerHTML = '<div class="empty-state">左のエディタにコードを入力するか、検索条件を選んでください。</div>';
+        resultsList.replaceChildren(usage);
+        resultsList.scrollTop = 0;
         return;
       }
 
