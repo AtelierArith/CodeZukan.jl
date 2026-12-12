@@ -82,7 +82,7 @@
       border: 1px solid var(--border);
       border-radius: 999px;
       padding: 4px 10px;
-      white-space: nowrap;
+      max-width: 100%;
     }
 
     /* Split workspace */
@@ -123,6 +123,8 @@
 
     /* Pane Toolbars */
     .pane-toolbar {
+      max-height: 55%;
+      overflow-y: auto;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -230,16 +232,19 @@
 
     .search-row {
       display: flex;
+      flex-basis: 100%;
       gap: 8px;
     }
 
     #query-input {
       flex: 1;
+      min-width: 0;
       padding: 7px 11px;
       font-size: 13px;
     }
 
     .chips {
+      flex-basis: 100%;
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
@@ -296,6 +301,23 @@
     .mode-pill.code { background: rgba(115, 218, 202, 0.16); color: var(--green); }
     .mode-pill.text { background: rgba(122, 162, 247, 0.18); color: var(--accent); }
 
+    #pagination:not(:empty) {
+      flex: none;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 5px;
+      padding: 9px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 12px;
+    }
+    #pagination button { min-width: 30px; padding: 5px 7px; font-size: 12px; }
+    #pagination button:disabled { cursor: default; opacity: .45; }
+    #pagination [aria-current] { background: var(--accent); color: var(--bg); }
+    #all-packages { color: var(--green); white-space: nowrap; }
+
     /* Results list */
     #results-list {
       flex: 1;
@@ -314,6 +336,7 @@
     }
 
     .card {
+      flex-shrink: 0;
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 8px;
@@ -323,6 +346,10 @@
     .card:hover {
       border-color: #3d4866;
     }
+
+    .card-header, .card-actions, .action-btns, .meta-bar { flex-wrap: wrap; }
+    .card-header, .meta-bar { overflow-wrap: anywhere; }
+    select { max-width: 100%; }
 
     .card-header {
       padding: 9px 12px;
@@ -400,15 +427,24 @@
       color: #b7c2d6;
       background: rgba(15, 17, 23, 0.35);
       border-bottom: 1px solid rgba(42, 48, 64, 0.5);
-      white-space: pre-wrap;
-      max-height: 92px;
+      overflow-wrap: anywhere;
+      max-height: 240px;
       overflow-y: auto;
-      line-height: 1.45;
+      line-height: 1.55;
     }
+    .card-doc > * { margin: 0 0 .65em; }
+    .card-doc > :last-child { margin-bottom: 0; }
+    .card-doc :is(h1,h2,h3,h4,h5,h6) { color: #e6edf5; font-size: 1.1em; }
+    .card-doc :is(ul,ol) { padding-left: 1.6em; }
+    .card-doc a { color: var(--accent); }
+    .card-doc :not(pre) > code { color: var(--green); }
+    .card-doc pre { padding: 8px 10px; overflow: auto; background: #272822; color: #f8f8f2; border-radius: 5px; }
+    .card-doc code { font-family: ui-monospace, Menlo, Monaco, Consolas, monospace; }
+    .card-doc :is(th,td) { padding: 3px 6px; border: 1px solid var(--border); }
 
     .card-code-wrap {
       position: relative;
-      background: #13161f;
+      background: #272822;
     }
 
     .card-code {
@@ -417,7 +453,7 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       font-size: 12px;
       line-height: 1.48;
-      color: #d8dee9;
+      color: #f8f8f2;
       overflow-x: auto;
       white-space: pre;
       max-height: 260px;
@@ -453,13 +489,30 @@
         <span>CodeZukan.jl</span>
         <span class="subtitle">Julia Base + Stdlib Vector Search (No LLM)</span>
       </div>
-      <div id="stats-badge" class="stats-badge">Loading database stats...</div>
     </header>
 
     <div class="workspace" id="workspace">
       <!-- Left Pane: Monaco Editor -->
       <section class="pane left-pane" id="left-pane">
         <div class="pane-toolbar">
+          <div id="stats-badge" class="stats-badge">Loading database stats...</div>
+          <div class="search-row">
+            <input
+              type="text"
+              id="query-input"
+              aria-label="検索クエリ"
+              placeholder="クエリを入力（例: 行列の固有値 / @show / searchsorted）"
+            />
+            <button id="btn-search-query" class="primary">Search</button>
+          </div>
+          <div class="chips">
+            <button type="button" class="chip" data-q="関数のサンプルコードを出して">関数のサンプル</button>
+            <button type="button" class="chip" data-q="構造体のサンプルコードを出して">構造体のサンプル</button>
+            <button type="button" class="chip" data-q="マクロのサンプルコードを出して">マクロのサンプル</button>
+            <button type="button" class="chip" data-q="抽象型のサンプルコードを出して">抽象型のサンプル</button>
+            <button type="button" class="chip" data-q="行列の計算をする関数のサンプルコードを出して">行列・線形代数</button>
+            <button type="button" class="chip" data-q="日付を扱う構造体のサンプルコードを出して">日付・Dates</button>
+          </div>
           <div class="toolbar-group">
             <span class="pane-title">Julia Editor</span>
             <select id="starter-select" title="Load example code into editor">
@@ -477,7 +530,7 @@
               Live Suggest
             </label>
             <button id="btn-search-selection" class="small" title="Search using selected text in editor">Search Selection</button>
-            <button id="btn-search-editor" class="small primary" title="Find similar code for full editor content">Find Similar</button>
+            <button id="btn-search-editor" class="chip code-chip" title="エディタのコード全体で検索">エディタのコードで類似検索 →</button>
           </div>
         </div>
         <div id="editor-container">
@@ -487,26 +540,9 @@
 
       <div class="splitter" id="splitter"></div>
 
-      <!-- Right Pane: Suggestions & Natural Language Search -->
+      <!-- Right Pane: Filters and results -->
       <section class="pane right-pane" id="right-pane">
         <div class="search-box-wrap">
-          <div class="search-row">
-            <input
-              type="text"
-              id="query-input"
-              placeholder="クエリを入力 (例: 構造体のサンプルコードを出して / マクロのサンプル / 行列の固有値 / searchsorted)"
-            />
-            <button id="btn-search-query" class="primary">Search</button>
-          </div>
-          <div class="chips">
-            <span class="chip" data-q="関数のサンプルコードを出して">関数のサンプル</span>
-            <span class="chip" data-q="構造体のサンプルコードを出して">構造体のサンプル</span>
-            <span class="chip" data-q="マクロのサンプルコードを出して">マクロのサンプル</span>
-            <span class="chip" data-q="抽象型のサンプルコードを出して">抽象型のサンプル</span>
-            <span class="chip" data-q="行列の計算をする関数のサンプルコードを出して">行列・線形代数</span>
-            <span class="chip" data-q="日付を扱う構造体のサンプルコードを出して">日付・Dates</span>
-            <span class="chip code-chip" id="chip-sync-editor">← エディタのコードで類似検索</span>
-          </div>
           <div class="filter-row">
             <select id="filter-kind">
               <option value="all">Kind: All</option>
@@ -528,7 +564,7 @@
           </div>
         </div>
 
-        <div class="meta-bar" id="meta-bar">
+        <div class="meta-bar" id="meta-bar" aria-live="polite">
           <span>左のエディタにコードを書くか、上の検索バーからクエリを実行してください。</span>
           <span id="timing-info"></span>
         </div>
@@ -538,11 +574,13 @@
             エディタでコードを書くと、Julia の Base / 標準ライブラリから類似したコードをリアルタイムにサジェストします。
           </div>
         </div>
+        <nav id="pagination" aria-label="検索結果のページ"></nav>
       </section>
     </div>
   </div>
 
   <!-- Monaco Editor AMD loader -->
+  <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.1.1/dist/markdown-it.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/loader.js"></script>
   <script>
     const STARTERS = {
@@ -556,7 +594,7 @@
     let editor = null;
     let useFallback = false;
     let debounceTimer = null;
-    let activeSource = 'editor'; // 'editor' or 'query'
+    let activeSearch = null;
     let abortController = null;
 
     const fallbackEl = document.getElementById('fallback-editor');
@@ -566,8 +604,56 @@
     const filterExported = document.getElementById('filter-exported');
     const liveSyncEl = document.getElementById('live-sync');
     const resultsList = document.getElementById('results-list');
+    const pagination = document.getElementById('pagination');
     const metaBar = document.getElementById('meta-bar');
     const statsBadge = document.getElementById('stats-badge');
+    let unicodeSymbols = {};
+    fetch('/api/unicode')
+      .then(response => {
+        if (!response.ok) throw new Error(response.statusText);
+        return response.json();
+      })
+      .then(symbols => { unicodeSymbols = symbols; })
+      .catch(error => console.warn('Unicode input unavailable', error));
+
+    function unicodeReplacement(command) {
+      if (unicodeSymbols[command]) return unicodeSymbols[command];
+      // Julia also accepts runs such as x\^123 and a\_12.
+      if (!/^\\[_^].{2,}$/u.test(command)) return;
+      const chars = Array.from(command.slice(2), c => unicodeSymbols[command.slice(0, 2) + c]);
+      if (chars.every(Boolean)) return chars.join('');
+    }
+
+    // Handle exact matches before Monaco's indentation and suggestion bindings.
+    document.getElementById('editor-container').addEventListener('keydown', event => {
+      if (event.key !== 'Tab' || event.shiftKey || event.ctrlKey || event.altKey ||
+          event.metaKey || event.isComposing || event.defaultPrevented) return;
+      let prefix, position;
+      if (editor) {
+        if (!editor.hasTextFocus() || editor.getSelections().length !== 1 ||
+            !editor.getSelection().isEmpty()) return;
+        position = editor.getPosition();
+        prefix = editor.getModel().getLineContent(position.lineNumber).slice(0, position.column - 1);
+      } else {
+        if (event.target !== fallbackEl || fallbackEl.selectionStart !== fallbackEl.selectionEnd) return;
+        prefix = fallbackEl.value.slice(0, fallbackEl.selectionStart);
+      }
+      const start = prefix.lastIndexOf('\\');
+      if (start < 0 || prefix[start - 1] === '\\') return;
+      const text = unicodeReplacement(prefix.slice(start));
+      if (!text) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (editor) {
+        const range = new monaco.Range(position.lineNumber, start + 1, position.lineNumber, position.column);
+        editor.pushUndoStop();
+        editor.executeEdits('unicode', [{ range, text, forceMoveMarkers: true }]);
+        editor.pushUndoStop();
+      } else {
+        fallbackEl.setRangeText(text, start, fallbackEl.selectionStart, 'end');
+        fallbackEl.dispatchEvent(new Event('input'));
+      }
+    }, true);
 
     function getEditorValue() {
       if (editor) return editor.getValue();
@@ -579,6 +665,7 @@
         editor.setValue(code);
       } else {
         fallbackEl.value = code;
+        fallbackEl.dispatchEvent(new Event('input'));
       }
     }
 
@@ -592,7 +679,8 @@
         }]);
         editor.focus();
       } else {
-        fallbackEl.value = (fallbackEl.value ? fallbackEl.value + '\n\n' : '') + code + '\n';
+        fallbackEl.setRangeText(code + '\n', fallbackEl.selectionStart, fallbackEl.selectionEnd, 'end');
+        fallbackEl.dispatchEvent(new Event('input'));
         fallbackEl.focus();
       }
     }
@@ -619,18 +707,34 @@
         .replace(/"/g, '&quot;');
     }
 
+    const markdown = window.markdownit?.({ html: false }).disable('image');
+
+    function renderDocstring(text) {
+      if (!markdown) return '<pre>' + escapeHtml(text) + '</pre>';
+      // Documenter resolves @ref links only inside the original manual.
+      return markdown.render(text.replace(/\[([^\]\n]+)\]\(@ref(?: [^)\n]*)?\)/g, '$1'));
+    }
+
+    function highlightJulia(block) {
+      if (!editor) return;
+      monaco.editor.colorize(block.textContent, 'julia', { tabSize: 4 }).then(html => {
+        // <pre> preserves whitespace without Monaco's HTML spacing.
+        block.innerHTML = html.replace(/&nbsp;|\u00a0/g, ' ')
+          .replace(/<br\s*\/?>/gi, '\n').replace(/\n$/, '');
+      }).catch(() => { /* Keep the escaped source if highlighting fails. */ });
+    }
+
     function initFallbackEditor() {
-      if (editor) return;
+      if (editor || useFallback) return;
       useFallback = true;
       fallbackEl.style.display = 'block';
-      fallbackEl.value = STARTERS.sum_fn;
+      if (!fallbackEl.value) fallbackEl.value = STARTERS.sum_fn;
       fallbackEl.addEventListener('input', () => {
         if (liveSyncEl.checked) {
-          activeSource = 'editor';
           scheduleSearch(getEditorValue(), 'code');
         }
       });
-      runSearch(STARTERS.sum_fn, 'code');
+      if (!activeSearch) runSearch(fallbackEl.value, 'code');
     }
 
     function initMonaco() {
@@ -646,10 +750,38 @@
         require.config({ paths: { vs: 'https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs' } });
         require(['vs/editor/editor.main'], function () {
           clearTimeout(fallbackTimeout);
+          if (useFallback) return;
+          monaco.editor.defineTheme('monokai', {
+            base: 'vs-dark',
+            inherit: true,
+            rules: [
+              { token: '', foreground: 'F8F8F2', background: '272822' },
+              { token: 'keyword', foreground: 'F92672' },
+              { token: 'operator', foreground: 'F92672' },
+              // Monaco's Julia grammar labels function calls as keyword.flow.
+              { token: 'keyword.flow', foreground: 'A6E22E' },
+              { token: 'type', foreground: '66D9EF' },
+              { token: 'annotation', foreground: 'FD971F' },
+              { token: 'comment', foreground: '908B74' },
+              { token: 'string', foreground: 'E6DB74' },
+              { token: 'regexp', foreground: 'E6DB74' },
+              { token: 'number', foreground: 'AE81FF' },
+              { token: 'variable', foreground: 'AE81FF' },
+              { token: 'string.escape', foreground: 'AE81FF' }
+            ],
+            colors: {
+              'editor.background': '#272822',
+              'editor.foreground': '#F8F8F2',
+              'editor.lineHighlightBackground': '#3E3D32',
+              'editor.selectionBackground': '#49483E',
+              'editorCursor.foreground': '#F8F8F0'
+            }
+          });
           editor = monaco.editor.create(document.getElementById('editor-container'), {
-            value: STARTERS.sum_fn,
+            value: fallbackEl.value || STARTERS.sum_fn,
             language: 'julia',
-            theme: 'vs-dark',
+            theme: 'monokai',
+            bracketPairColorization: { enabled: false },
             automaticLayout: true,
             fontSize: 13,
             lineNumbers: 'on',
@@ -662,13 +794,11 @@
 
           editor.onDidChangeModelContent(() => {
             if (liveSyncEl.checked) {
-              activeSource = 'editor';
               scheduleSearch(editor.getValue(), 'code');
             }
           });
 
-          // Initial suggestion for starter code
-          runSearch(editor.getValue(), 'code');
+          if (!activeSearch) runSearch(editor.getValue(), 'code');
         }, function () {
           clearTimeout(fallbackTimeout);
           initFallbackEditor();
@@ -707,18 +837,22 @@
       }
     }
 
-    async function runSearch(queryText, mode = 'auto') {
+    async function runSearch(queryText, mode = 'auto', page = 1) {
+      clearTimeout(debounceTimer);
+      if (abortController) abortController.abort();
       const q = (queryText || '').trim();
       const kind = filterKind.value;
       const pkg = filterPackage.value;
       const exportedOnly = filterExported.checked;
 
-      if (!q && kind === 'all' && pkg === 'all') {
+      activeSearch = { query: q, mode };
+      if (!q && kind === 'all' && pkg === 'all' && !exportedOnly) {
+        pagination.replaceChildren();
+        metaBar.replaceChildren();
         resultsList.innerHTML = '<div class="empty-state">コードを書くか、クエリを入力してください。</div>';
         return;
       }
 
-      if (abortController) abortController.abort();
       abortController = new AbortController();
 
       try {
@@ -729,6 +863,7 @@
           body: JSON.stringify({
             query: q,
             topk: 12,
+            page,
             kind: kind,
             package: pkg,
             mode: mode,
@@ -736,22 +871,50 @@
           })
         });
         const data = await res.json();
-        renderResults(data);
+        if (!res.ok) throw new Error(data.error || res.statusText);
+        renderResults(data, q, mode);
       } catch (err) {
         if (err.name === 'AbortError') return;
+        pagination.replaceChildren();
+        metaBar.replaceChildren();
         resultsList.innerHTML = `<div class="empty-state">Search error: ${escapeHtml(String(err))}</div>`;
       }
     }
 
-    function renderResults(data) {
+    function renderPagination({page, pages}, goTo) {
+      pagination.replaceChildren();
+      if (pages <= 1) return;
+      function addButton(label, target) {
+        const button = document.createElement('button');
+        button.textContent = label;
+        button.disabled = target < 1 || target > pages;
+        if (target === page) button.setAttribute('aria-current', 'page');
+        else button.addEventListener('click', () => goTo(target));
+        pagination.append(button);
+      }
+      addButton('‹ 前へ', page - 1);
+      const start = Math.max(2, Math.min(page - 2, pages - 5));
+      const end = Math.min(pages - 1, start + 4);
+      addButton(1, 1);
+      if (start > 2) pagination.append('…');
+      for (let i = start; i <= end; i++) addButton(i, i);
+      if (end < pages - 1) pagination.append('…');
+      addButton(pages, pages);
+      addButton('次へ ›', page + 1);
+    }
+
+    function renderResults(data, query, mode) {
       const results = data.results || [];
+      const offset = (data.page - 1) * data.page_size;
+      const range = results.length ? `中 ${offset + 1}–${offset + results.length}件` : '';
+      renderPagination(data, page => runSearch(query, mode, page));
+      resultsList.scrollTop = 0;
       const pq = data.parsed_query || {};
       const modeClass = pq.mode === 'code' ? 'code' : 'text';
 
       const details = [];
       if (pq.kinds && pq.kinds.length) details.push(`kind=[${pq.kinds.join(', ')}]`);
       if (pq.packages && pq.packages.length) details.push(`pkg=[${pq.packages.join(', ')}]`);
-      if (pq.sample_intent) details.push('sample_intent');
       if (pq.expanded_terms && pq.expanded_terms.length) {
         details.push(`terms=[${pq.expanded_terms.slice(0, 6).join(', ')}]`);
       }
@@ -759,11 +922,16 @@
       metaBar.innerHTML = `
         <span>
           <span class="mode-pill ${modeClass}">${escapeHtml(pq.mode || 'auto')}</span>
-          &nbsp;<strong>${results.length}</strong> suggestions
+          &nbsp;<strong>全${data.total.toLocaleString()}件${range}</strong>
           ${details.length ? `&nbsp;·&nbsp;${escapeHtml(details.join(' · '))}` : ''}
         </span>
+        ${filterPackage.value !== 'all' ? '<button class="small" id="all-packages">全パッケージで見る</button>' : ''}
         <span>${data.elapsed_ms ?? '-'} ms</span>
       `;
+      metaBar.querySelector('#all-packages')?.addEventListener('click', () => {
+        filterPackage.value = 'all';
+        runSearch(query, mode);
+      });
 
       if (results.length === 0) {
         resultsList.innerHTML = '<div class="empty-state">一致するコードが見つかりませんでした。フィルタを緩めるか別のキーワードを試してください。</div>';
@@ -794,7 +962,7 @@
               <div class="score-sub">tok:${Number(r.token_score).toFixed(2)} ast:${Number(r.ast_score).toFixed(2)} doc:${Number(r.doc_score).toFixed(2)}</div>
             </div>
           </div>
-          ${r.docstring ? `<div class="card-doc">${escapeHtml(r.docstring)}</div>` : ''}
+          ${r.docstring ? `<div class="card-doc">${renderDocstring(r.docstring)}</div>` : ''}
           <div class="card-code-wrap">
             <pre class="card-code">${escapeHtml(r.source)}</pre>
           </div>
@@ -811,6 +979,9 @@
         `;
 
         const pre = card.querySelector('.card-code');
+        highlightJulia(pre);
+        card.querySelectorAll('.card-doc pre code:is(.language-julia,.language-jldoctest,.language-julia-repl)')
+          .forEach(highlightJulia);
         const toggleBtn = card.querySelector('.btn-toggle-expand');
         if (toggleBtn) {
           toggleBtn.addEventListener('click', () => {
@@ -840,22 +1011,21 @@
     }
 
     function triggerActiveSearch() {
-      if (activeSource === 'query' && queryInput.value.trim()) {
-        runSearch(queryInput.value, 'auto');
-      } else {
-        runSearch(getEditorValue(), 'code');
-      }
+      if (activeSearch) runSearch(activeSearch.query, activeSearch.mode);
+      else runSearch(getEditorValue(), 'code');
     }
+
+    liveSyncEl.addEventListener('change', () => {
+      if (!liveSyncEl.checked) clearTimeout(debounceTimer);
+    });
 
     // Event wiring
     document.getElementById('btn-search-query').addEventListener('click', () => {
-      activeSource = 'query';
       runSearch(queryInput.value, 'auto');
     });
 
     queryInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        activeSource = 'query';
+      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
         runSearch(queryInput.value, 'auto');
       }
     });
@@ -864,25 +1034,17 @@
       chip.addEventListener('click', () => {
         const q = chip.getAttribute('data-q');
         queryInput.value = q;
-        activeSource = 'query';
         filterKind.value = 'all';
         runSearch(q, 'text');
       });
     });
 
-    document.getElementById('chip-sync-editor').addEventListener('click', () => {
-      activeSource = 'editor';
-      runSearch(getEditorValue(), 'code');
-    });
-
     document.getElementById('btn-search-editor').addEventListener('click', () => {
-      activeSource = 'editor';
       runSearch(getEditorValue(), 'code');
     });
 
     document.getElementById('btn-search-selection').addEventListener('click', () => {
       const sel = getEditorSelection();
-      activeSource = 'editor';
       runSearch(sel || getEditorValue(), 'code');
     });
 
@@ -890,8 +1052,7 @@
       const key = e.target.value;
       if (key && key in STARTERS) {
         setEditorValue(STARTERS[key]);
-        activeSource = 'editor';
-        if (STARTERS[key]) runSearch(STARTERS[key], 'code');
+        runSearch(STARTERS[key], 'code');
       }
       e.target.value = '';
     });

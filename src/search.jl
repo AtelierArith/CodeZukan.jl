@@ -270,19 +270,25 @@ end
 Searches the database using code-to-code multi-view vector similarity or
 natural-language intent + docstring/token TF-IDF search.
 """
-function search(
+function search(engine::CodeSearchEngine, query::AbstractString; kwargs...)
+    results, pq, _, _ = _search_page(engine, query, 1; kwargs...)
+    return results, pq
+end
+
+function _search_page(
     engine::CodeSearchEngine,
-    query::AbstractString;
+    query::AbstractString,
+    page::Int;
     topk::Int = 10,
     kind = nothing,
     package::Union{Nothing, AbstractString} = nothing,
     mode::Union{Nothing, Symbol} = nothing,
     exported_only::Bool = false,
     diversify::Bool = true,
-)::Tuple{Vector{SearchResult}, ParsedQuery}
-    pq = parse_query(query; force_mode = mode)
+)
+    pq, operations = _parse_query(query, mode)
     n = length(engine.items)
-    (n == 0 || topk <= 0) && return (SearchResult[], pq)
+    (n == 0 || topk <= 0) && return (SearchResult[], pq, 0, 1)
 
     explicit_kinds = _normalize_kind_filter(kind)
     active_kinds = !isempty(explicit_kinds) ? explicit_kinds : pq.kinds
@@ -312,18 +318,19 @@ function search(
             low = lowercase(replace(term, r"^@+" => ""))
             push!(tok_feats, "id:" * lowercase(term))
             push!(tok_feats, "sub:" * low)
-            if length(low) >= 3
-                for i in 1:(length(low) - 2)
-                    push!(text_feats, "ng3:" * SubString(low, i, i + 2))
-                end
-            end
+            _append_trigrams!(text_feats, low)
         end
         doc_scores = score_view(engine.index.doc_view, text_feats)
         tok_scores = score_view(engine.index.token_view, tok_feats)
     end
 
     code_inferred_kinds = pq.mode === :code ? _infer_code_kind(pq.raw) : nothing
-    pure_sample_browse = (pq.mode === :text) && isempty(pq.expanded_terms) && (pq.sample_intent || has_kind_filter || !isnothing(pkg_filter))
+    # Only a bare macro name is a lookup. Keep similarity ranking for snippets.
+    macro_query = match(r"^(?:macro\s+@?|@)(\S+)$", pq.raw)
+    macro_name = !isnothing(macro_query) && Base.isidentifier(macro_query[1]) ?
+                 "@" * macro_query[1] : nothing
+    pure_sample_browse = (pq.mode === :text) && isempty(pq.expanded_terms) &&
+                         (pq.sample_intent || has_kind_filter || !isnothing(pkg_filter) || (exported_only && isempty(pq.raw)))
     raw_low = lowercase(strip(pq.raw))
     expanded_set = Set(lowercase.(pq.expanded_terms))
     inferred_pkg_set = Set(pq.packages)
@@ -351,7 +358,12 @@ function search(
         sb = sample_quality_score(item)
 
         total = 0.0
-        if pq.mode === :code
+        if item.kind === :macro && item.name == macro_name
+            # An exact lookup outranks similarity even when the token score is zero.
+            total = 1.0
+        elseif pq.mode === :text && !isempty(pq.raw) && item.name == pq.raw
+            total = 1.0
+        elseif pq.mode === :code
             base_sim = 0.55 * ts + 0.30 * as + 0.15 * ds
             base_sim <= 0.005 && continue
             total = base_sim
@@ -383,58 +395,65 @@ function search(
                 total += 0.25
             end
             total += (pq.sample_intent ? 0.22 : 0.08) * sb
+            # Blend operation matches with similarity, retaining the latter
+            # to rank methods implementing the same operation.
+            if !isempty(operations)
+                relevance = if item.kind !== :function && item.kind !== :macro
+                    0.0
+                elseif short_low == first(operations)
+                    1.0
+                elseif short_low in operations
+                    0.75
+                else
+                    0.0
+                end
+                total = 0.4 * min(total, 1.0) + 0.6 * relevance
+            end
         end
 
         push!(candidates, (total, i, ts, as, ds, sb))
     end
 
-    isempty(candidates) && return (SearchResult[], pq)
+    isempty(candidates) && return (SearchResult[], pq, 0, 1)
 
     # Sort descending by total score (with deterministic tie-break by id)
     sort!(candidates; by = x -> (-x[1], x[2]))
 
-    # Assemble topk results with optional diversity (avoid flooding Top-K with 10 overloads of one function)
+    # Promote a diverse first page, then keep every other definition in
+    # score order. The promoted set must be independent of the requested page.
+    count = length(candidates)
+    page = clamp(page, 1, cld(count, topk))
+    offset = (page - 1) * topk
+    promoted = Int[]
+    if diversify
+        seen_name_pkg = Dict{Tuple{String, String}, Int}()
+        seen_pkg_counts = Dict{String, Int}()
+        max_per_name = pq.mode === :code ? 2 : 1
+        spread = pure_sample_browse && isnothing(pkg_filter) && isempty(inferred_pkg_set)
+        max_per_pkg = spread ? max(2, cld(topk, 4)) : topk
+
+        for (rank, candidate) in enumerate(candidates)
+            item = engine.items[candidate[2]]
+            short_name = occursin('.', item.name) ? last(split(item.name, '.')) : item.name
+            key = (item.package, short_name)
+            name_cnt = get(seen_name_pkg, key, 0)
+            pkg_cnt = get(seen_pkg_counts, item.package, 0)
+            (name_cnt >= max_per_name || pkg_cnt >= max_per_pkg) && continue
+            push!(promoted, rank)
+            seen_name_pkg[key] = name_cnt + 1
+            seen_pkg_counts[item.package] = pkg_cnt + 1
+            length(promoted) == topk && break
+        end
+    end
+
+    remaining = Iterators.filter(!in(BitSet(promoted)), eachindex(candidates))
+    ordered = Iterators.flatten((promoted, remaining))
     results = SearchResult[]
-    sizehint!(results, topk)
-    seen_name_pkg = Dict{Tuple{String, String}, Int}()
-    seen_pkg_counts = Dict{String, Int}()
-
-    max_per_name = (pq.mode === :code) ? 2 : 1
-    # In pure sample browse (no specific package filter), spread examples across packages/stdlibs
-    spread_packages = pure_sample_browse && isnothing(pkg_filter) && isempty(inferred_pkg_set) && diversify
-    max_per_pkg = spread_packages ? max(2, cld(topk, 4)) : topk
-
-    overflow = SearchResult[]
-
-    for (total, idx, ts, as, ds, sb) in candidates
-        length(results) >= topk && break
-        item = engine.items[idx]
-        short_name = occursin('.', item.name) ? last(split(item.name, '.')) : item.name
-        key = (item.package, short_name)
-
-        name_cnt = get(seen_name_pkg, key, 0)
-        pkg_cnt = get(seen_pkg_counts, item.package, 0)
-
-        res = SearchResult(item, total, ts, as, ds, sb)
-        if diversify && (name_cnt >= max_per_name || pkg_cnt >= max_per_pkg)
-            length(overflow) < topk && push!(overflow, res)
-            continue
-        end
-
-        seen_name_pkg[key] = name_cnt + 1
-        seen_pkg_counts[item.package] = pkg_cnt + 1
-        push!(results, res)
+    for rank in Iterators.take(Iterators.drop(ordered, offset), topk)
+        total, idx, ts, as, ds, sb = candidates[rank]
+        push!(results, SearchResult(engine.items[idx], total, ts, as, ds, sb))
     end
-
-    # Fill remaining slots from overflow if diversity filtered too aggressively
-    if length(results) < topk && !isempty(overflow)
-        for res in overflow
-            length(results) >= topk && break
-            push!(results, res)
-        end
-    end
-
-    return (results, pq)
+    return results, pq, count, page
 end
 
 """

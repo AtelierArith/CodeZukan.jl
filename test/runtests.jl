@@ -97,6 +97,49 @@ using JSON3
         @test :function in pq_mat.kinds
         @test "LinearAlgebra" in pq_mat.packages
         @test "matrix" in pq_mat.expanded_terms
+        @test !parse_query("例外を処理する").sample_intent
+        @test parse_query("可変構造体のサンプル").kinds == [:mutable_struct]
+        @test parse_query("アブストラクト型のサンプル").kinds == [:abstract_type]
+        @test isempty(parse_query("抽象型のサンプル").expanded_terms)
+        @test isempty(parse_query("show me examples").expanded_terms)
+        @test parse_query("struct examples").mode == :text
+        @test first(parse_query("配列をランダムに並べ替える").expanded_terms) == "shuffle"
+        @test first(parse_query("配列の最大値の位置").expanded_terms) == "argmax"
+        @test first(parse_query("重複した要素を削除").expanded_terms) == "unique"
+        @test first(parse_query("文字列をカンマ区切りで結合").expanded_terms) == "join"
+    end
+
+    @testset "Identifier and filter-only lookups" begin
+        names = ["show", "get", "αβγδ"]
+        engine = build_engine([
+            CodeItem(i, :function, name, "Base", "Base", "demo.jl", i, i, 1,
+                     "$name(x)", "", "$name(x) = x", i != 3) for (i, name) in enumerate(names)
+        ])
+        for name in names
+            @test only(suggest(engine, name; topk = 1)).item.name == name
+        end
+        @test length(suggest(engine, ""; mode = :code, kind = :function)) == 3
+        @test length(suggest(engine, ""; exported_only = true)) == 2
+    end
+
+    @testset "Japanese operations outrank generic array matches" begin
+        names = ["getindex", "sort", "sort!", "sum", "mean"]
+        engine = build_engine([
+            CodeItem(i, :function, name, name == "mean" ? "Statistics" : "Base",
+                     "Demo", "demo.jl", i, i, 1, "$name(xs)", "Array operations",
+                     "$name(xs) = xs", true) for (i, name) in enumerate(names)
+        ])
+        for (query, expected) in [
+            "配列を昇順に並べ替えたい" => "sort",
+            "配列を破壊的にソート" => "sort!",
+            "配列をその場で並べ替える" => "sort!",
+            "配列を非破壊的にソート" => "sort",
+            "配列の合計を求める関数" => "sum",
+            "配列の平均を教えて" => "mean",
+        ]
+            @test only(suggest(engine, query; topk = 1)).item.name == expected
+        end
+        @test all(r -> r.item.package == "Base", suggest(engine, "配列の平均"; package = "Base"))
     end
 
     @testset "SQLiteStore, MultiViewIndex, Search & HTTP API" begin
@@ -122,6 +165,20 @@ using JSON3
                      "function eigvals(A::AbstractMatrix)\n    F = eigen(A)\n    return F.values\nend",
                      true),
         ]
+
+        @testset "Macro name lookup" begin
+            macros = [
+                CodeItem(1, :macro, "@other", "Base", "Base", "base/other.jl", 1, 1, 1,
+                         "macro other()", "", "macro other(); end", true),
+                CodeItem(2, :macro, "@show", "Base", "Base", "base/show.jl", 1, 3, 3,
+                         "macro show(exs...)", "", "macro show(exs...)\n    Expr(:block, exs...)\nend", true),
+            ]
+            lookup = build_engine(macros)
+            for query in ("macro show", "@show", "macro @show", "変数の値を表示するマクロ")
+                @test only(suggest(lookup, query; topk = 1)).item.name == "@show"
+            end
+            @test isempty(suggest(lookup, "macro show"; package = "Dates"))
+        end
 
         mktempdir() do dir
             db_path = joinpath(dir, "test.sqlite")
@@ -176,6 +233,11 @@ using JSON3
                 stats_json = JSON3.read(String(r_stats.body))
                 @test stats_json[:total] == 4
 
+                symbols = JSON3.read(String(HTTP.get("http://127.0.0.1:$(port)/api/unicode").body), Dict{String,String})
+                @test symbols[raw"\sqrt"] == "√"
+                @test symbols[raw"\alpha"] == "α"
+                @test symbols[raw"\:smile:"] == "😄"
+
                 r_search = HTTP.post(
                     "http://127.0.0.1:$(port)/api/search",
                     ["Content-Type" => "application/json"],
@@ -185,6 +247,31 @@ using JSON3
                 sjson = JSON3.read(String(r_search.body))
                 @test length(sjson[:results]) == 1
                 @test sjson[:results][1][:name] == "@elapsed"
+                @test sjson[:total] == 1
+                @test sjson[:page] == sjson[:pages] == 1
+
+                function sample_page(page)
+                    response = HTTP.post(
+                        "http://127.0.0.1:$(port)/api/search",
+                        ["Content-Type" => "application/json"],
+                        JSON3.write((query = "サンプル", topk = 3, page = page)),
+                    )
+                    return JSON3.read(String(response.body))
+                end
+                first_page, last_page = sample_page(1), sample_page(2)
+                @test first_page.total == 4
+                @test first_page.pages == last_page.page == 2
+                @test length(first_page.results) == 3
+                @test length(last_page.results) == 1
+                @test sort([r.id for p in (first_page, last_page) for r in p.results]) == 1:4
+                for body in ([], (query = nothing,), (topk = "12",), (exported_only = 2,), (page = 0,))
+                    invalid = HTTP.post(
+                        "http://127.0.0.1:$(port)/api/search",
+                        ["Content-Type" => "application/json"],
+                        JSON3.write(body); status_exception = false,
+                    )
+                    @test invalid.status == 400
+                end
             finally
                 close(server)
                 close(engine)

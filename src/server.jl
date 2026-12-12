@@ -4,6 +4,7 @@ Lightweight HTTP API and static WebUI server for CodeZukan.jl (Monaco Editor + l
 
 using HTTP
 using JSON3
+import REPL
 
 const WEB_DIR = abspath(joinpath(@__DIR__, "..", "web"))
 
@@ -46,6 +47,7 @@ end
 
 function _make_router(engine::CodeSearchEngine)
     index_html_path = joinpath(WEB_DIR, "index.html")
+    symbols = merge(REPL.REPLCompletions.latex_symbols, REPL.REPLCompletions.emoji_symbols)
 
     return function (req::HTTP.Request)
         if req.method == "OPTIONS"
@@ -74,6 +76,10 @@ function _make_router(engine::CodeSearchEngine)
             )
         end
 
+        if req.method == "GET" && path == "/api/unicode"
+            return _json_response(symbols)
+        end
+
         if req.method == "GET" && path == "/api/stats"
             pkgs = [Dict("name" => p.first, "count" => p.second) for p in engine.stats["by_package"]]
             payload = Dict{String, Any}(
@@ -98,11 +104,26 @@ function _make_router(engine::CodeSearchEngine)
                 return _json_response(Dict("error" => "Invalid JSON: $(err)"); status = 400)
             end
 
-            query = haskey(payload, :query) ? String(payload[:query]) : ""
-            topk = haskey(payload, :topk) ? clamp(Int(payload[:topk]), 1, 50) : 12
-            kind = haskey(payload, :kind) && !isnothing(payload[:kind]) ? String(payload[:kind]) : nothing
-            pkg = haskey(payload, :package) && !isnothing(payload[:package]) ? String(payload[:package]) : nothing
-            exported_only = haskey(payload, :exported_only) ? Bool(payload[:exported_only]) : false
+            payload isa JSON3.Object || return _json_response(Dict("error" => "Expected a JSON object"); status = 400)
+            for key in (:query, :mode, :kind, :package)
+                value = get(payload, key, "")
+                isnothing(value) && key in (:kind, :package, :mode) && continue
+                value isa AbstractString || return _json_response(Dict("error" => "$key must be a string"); status = 400)
+            end
+            query = get(payload, :query, "")
+            topk = get(payload, :topk, 12)
+            if !(topk isa Integer) || topk isa Bool
+                return _json_response(Dict("error" => "topk must be an integer"); status = 400)
+            end
+            topk = Int(clamp(topk, 1, 50))
+            page = get(payload, :page, 1)
+            if !(page isa Integer) || page isa Bool || !(1 <= page <= typemax(Int))
+                return _json_response(Dict("error" => "page must be a positive integer"); status = 400)
+            end
+            kind = get(payload, :kind, nothing)
+            pkg = get(payload, :package, nothing)
+            exported_only = get(payload, :exported_only, false)
+            exported_only isa Bool || return _json_response(Dict("error" => "exported_only must be boolean"); status = 400)
 
             mode_raw = haskey(payload, :mode) && !isnothing(payload[:mode]) ? lowercase(String(payload[:mode])) : "auto"
             force_mode = if mode_raw == "code"
@@ -114,9 +135,10 @@ function _make_router(engine::CodeSearchEngine)
             end
 
             t0 = time_ns()
-            results, pq = search(
+            results, pq, total, current_page = _search_page(
                 engine,
-                query;
+                query,
+                Int(page);
                 topk = topk,
                 kind = kind,
                 package = pkg,
@@ -128,6 +150,10 @@ function _make_router(engine::CodeSearchEngine)
             return _json_response(
                 Dict{String, Any}(
                     "elapsed_ms" => round(elapsed_ms; digits = 2),
+                    "total" => total,
+                    "page" => current_page,
+                    "page_size" => topk,
+                    "pages" => cld(total, topk),
                     "parsed_query" => Dict{String, Any}(
                         "mode" => String(pq.mode),
                         "kinds" => [String(k) for k in pq.kinds],

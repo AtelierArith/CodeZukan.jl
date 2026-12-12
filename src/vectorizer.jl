@@ -202,6 +202,14 @@ function extract_text_features(text::AbstractString)::Vector{String}
     return feats
 end
 
+function _append_trigrams!(features, word)
+    for i in eachindex(word)
+        j = nextind(word, i, 2)
+        j > lastindex(word) && break
+        push!(features, "ng3:" * SubString(word, i, j))
+    end
+end
+
 """
 Extracts enriched text features for a `CodeItem` (boosting name, package, and kind).
 """
@@ -214,11 +222,7 @@ function extract_item_text_features(item::CodeItem)::Vector{String}
         append!(feats, name_feats)
     end
     low_name = lowercase(replace(item.name, r"^@+" => ""))
-    if length(low_name) >= 3
-        for i in 1:(length(low_name) - 2)
-            push!(feats, "ng3:" * SubString(low_name, i, i + 2))
-        end
-    end
+    _append_trigrams!(feats, low_name)
 
     # Boost package name (2x) and module path
     pkg_feats = extract_text_features(item.package)
