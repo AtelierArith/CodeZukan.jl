@@ -200,7 +200,7 @@ using JSON3
         end
 
         mktempdir() do dir
-            db_path = joinpath(dir, "test.sqlite")
+            db_path = joinpath(dir, "codezukan.sqlite")
             store = SQLiteStore(db_path)
             save_items!(store, items; metadata = Dict("julia_version" => string(VERSION)))
             loaded = load_all_items(store)
@@ -240,9 +240,18 @@ using JSON3
             @test res_mat[1].item.name == "eigvals"
 
             # 3. HTTP WebUI & API endpoints
-            port = 18923
-            server = serve(engine; host = "127.0.0.1", port = port, async = true)
+            server = serve(engine; port = 0, async = true)
+            port = HTTP.port(server)
             try
+                @test port > 0
+                @test_throws HTTP.AddressInUseError serve(; data_dir = dir, port, async = true, open_browser = false)
+                background = serve(; data_dir = dir, port = 0, async = true, open_browser = false)
+                try
+                    @test HTTP.port(background) != port
+                    @test HTTP.get("http://127.0.0.1:$(HTTP.port(background))/").status == 200
+                finally
+                    close(background)
+                end
                 r_html = HTTP.get("http://127.0.0.1:$(port)/")
                 @test r_html.status == 200
                 @test occursin("monaco-editor", String(r_html.body))

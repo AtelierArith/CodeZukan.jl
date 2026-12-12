@@ -13,6 +13,20 @@ Julia の `Base` および標準ライブラリ（`Sys.STDLIB`）のソースコ
 
 ## クイックスタート
 
+Julia REPL から次の2行を実行すると、初回はデータベースを自動構築し、既定のブラウザで WebUI を開きます。
+
+```julia
+using CodeZukan
+serve()
+```
+
+既定のポートは 8080 です。使用中の場合は空きポートを選びます。
+`serve(port=9000)` のように指定した場合は、そのポートだけを使います。
+ブラウザを開かずに起動するには `serve(open_browser=false)` を使います。
+REPL を続けて使う場合は `server = serve(async=true)` で起動し、`close(server)` で停止できます。
+
+## スクリプトからの起動
+
 ### 1. データベースとインデックスの構築
 
 ```bash

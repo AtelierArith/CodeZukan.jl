@@ -197,8 +197,24 @@ function _make_router(engine::CodeSearchEngine)
     end
 end
 
+function _open_browser(url)
+    cmd = if Sys.isapple()
+        `open $url`
+    elseif Sys.iswindows()
+        `rundll32.exe url.dll,FileProtocolHandler $url`
+    else
+        `xdg-open $url`
+    end
+    try
+        run(cmd)
+    catch err
+        err isa InterruptException && rethrow()
+        @warn "Could not launch the browser. Open the URL manually." url exception = err
+    end
+end
+
 """
-    serve(engine::CodeSearchEngine; host="127.0.0.1", port=8080, async=false)
+    serve(engine::CodeSearchEngine; host="127.0.0.1", port=8080, async=false, open_browser=false)
 
 Starts the CodeZukan WebUI server (Monaco Editor + live suggestion panel).
 When `async=true`, returns the `HTTP.Server` handle so it can be closed with `close(server)`.
@@ -206,32 +222,65 @@ When `async=true`, returns the `HTTP.Server` handle so it can be closed with `cl
 function serve(
     engine::CodeSearchEngine;
     host::AbstractString = "127.0.0.1",
-    port::Int = 8080,
+    port::Union{Int, Nothing} = 8080,
     async::Bool = false,
+    open_browser::Bool = false,
 )
     handler = _make_router(engine)
-    url = "http://$(host):$(port)"
-    @info "Starting CodeZukan WebUI" url items = length(engine.items)
-    if async
-        return HTTP.serve!(handler, host, port; verbose = false)
-    else
-        return HTTP.serve(handler, host, port; verbose = false)
+    server = try
+        HTTP.serve!(handler, host, something(port, 8080); verbose = false)
+    catch err
+        isnothing(port) && err isa HTTP.AddressInUseError || rethrow()
+        HTTP.serve!(handler, host, 0; verbose = false)
     end
+    try
+        address = host == "0.0.0.0" ? "127.0.0.1" : host == "::" ? "::1" : host
+        authority = occursin(':', address) && !startswith(address, "[") ? "[$address]" : address
+        url = "http://$authority:$(HTTP.port(server))"
+        @info "CodeZukan WebUI ready" url items = length(engine.items)
+        open_browser && _open_browser(url)
+        async && return server
+        wait(server)
+    catch
+        close(server)
+        rethrow()
+    end
+    close(server)
+    return server
 end
 
 """
-    serve(; data_dir=default_data_dir(), host="127.0.0.1", port=8080, async=false, rebuild=false)
+    serve(; data_dir=default_data_dir(), host="127.0.0.1", port=nothing,
+          async=false, rebuild=false, open_browser=true)
 
 Loads (or builds if absent) the database in `data_dir` and launches the WebUI server.
+Opens the default browser unless `open_browser=false`. With no port specified,
+tries 8080 first and uses a free port if it is busy.
 """
 function serve(;
     data_dir::AbstractString = default_data_dir(),
     host::AbstractString = "127.0.0.1",
-    port::Int = 8080,
+    port::Union{Int, Nothing} = nothing,
     async::Bool = false,
     rebuild::Bool = false,
+    open_browser::Bool = true,
 )
     db_path = joinpath(data_dir, "codezukan.sqlite")
     engine = (rebuild || !isfile(db_path)) ? build_database(data_dir) : load_engine(data_dir)
-    return serve(engine; host = host, port = port, async = async)
+    server = nothing
+    try
+        server = serve(engine; host, port, async, open_browser)
+    finally
+        if !async || isnothing(server)
+            close(engine)
+        end
+    end
+    if async
+        errormonitor(@async try
+            wait(server)
+        finally
+            close(engine)
+        end)
+    end
+    return server
 end

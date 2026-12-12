@@ -513,17 +513,7 @@
             <button type="button" class="chip" data-q="行列の計算をする関数のサンプルコードを出して">行列・線形代数</button>
             <button type="button" class="chip" data-q="日付を扱う構造体のサンプルコードを出して">日付・Dates</button>
           </div>
-          <div class="toolbar-group">
-            <span class="pane-title">Julia Editor</span>
-            <select id="starter-select" title="Load example code into editor">
-              <option value="">Load sample into editor...</option>
-              <option value="sum_fn">Function: array sum loop</option>
-              <option value="struct_pt">Struct: parametric type</option>
-              <option value="macro_time">Macro: expression wrapper</option>
-              <option value="sort_fn">Function: binary search</option>
-              <option value="clear">Clear editor</option>
-            </select>
-          </div>
+          <span class="pane-title">Julia Editor</span>
           <div class="toolbar-group">
             <label class="toggle" title="Automatically search similar code as you type">
               <input type="checkbox" id="live-sync" checked />
@@ -583,13 +573,7 @@
   <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.1.1/dist/markdown-it.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/loader.js"></script>
   <script>
-    const STARTERS = {
-      sum_fn: `function my_sum(xs::AbstractVector{T}) where {T<:Number}\n    acc = zero(T)\n    @inbounds for i in eachindex(xs)\n        acc += xs[i]\n    end\n    return acc\nend\n`,
-      struct_pt: `struct Point2D{T<:Real}\n    x::T\n    y::T\nend\n`,
-      macro_time: `macro my_assert(ex)\n    return :(\$(esc(ex)) ? nothing : error("Assertion failed"))\nend\n`,
-      sort_fn: `function binary_search(arr::AbstractVector, x)\n    lo = firstindex(arr)\n    hi = lastindex(arr)\n    while lo <= hi\n        mid = (lo + hi) >>> 1\n        if arr[mid] < x\n            lo = mid + 1\n        else\n            hi = mid - 1\n        end\n    end\n    return lo\nend\n`,
-      clear: ``
-    };
+    const initialCode = `function my_sum(xs::AbstractVector{T}) where {T<:Number}\n    acc = zero(T)\n    @inbounds for i in eachindex(xs)\n        acc += xs[i]\n    end\n    return acc\nend\n`;
 
     let editor = null;
     let useFallback = false;
@@ -728,7 +712,7 @@
       if (editor || useFallback) return;
       useFallback = true;
       fallbackEl.style.display = 'block';
-      if (!fallbackEl.value) fallbackEl.value = STARTERS.sum_fn;
+      if (!fallbackEl.value) fallbackEl.value = initialCode;
       fallbackEl.addEventListener('input', () => {
         if (liveSyncEl.checked) {
           scheduleSearch(getEditorValue(), 'code');
@@ -778,7 +762,7 @@
             }
           });
           editor = monaco.editor.create(document.getElementById('editor-container'), {
-            value: fallbackEl.value || STARTERS.sum_fn,
+            value: fallbackEl.value || initialCode,
             language: 'julia',
             theme: 'monokai',
             bracketPairColorization: { enabled: false },
@@ -1048,15 +1032,6 @@
     document.getElementById('btn-search-selection').addEventListener('click', () => {
       const sel = getEditorSelection();
       runSearch(sel || getEditorValue(), 'code');
-    });
-
-    document.getElementById('starter-select').addEventListener('change', (e) => {
-      const key = e.target.value;
-      if (key && key in STARTERS) {
-        setEditorValue(STARTERS[key]);
-        runSearch(STARTERS[key], 'code');
-      }
-      e.target.value = '';
     });
 
     filterKind.addEventListener('change', triggerActiveSearch);
