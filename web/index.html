@@ -75,16 +75,6 @@
       color: var(--muted);
     }
 
-    .stats-badge {
-      font-size: 11px;
-      color: var(--muted);
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      padding: 4px 10px;
-      max-width: 100%;
-    }
-
     /* Split workspace */
     .workspace {
       flex: 1;
@@ -151,7 +141,7 @@
       color: var(--muted);
     }
 
-    select, button, input[type="text"] {
+    select, button {
       background: var(--card);
       color: var(--text);
       border: 1px solid var(--border);
@@ -161,7 +151,7 @@
       font-family: inherit;
       outline: none;
     }
-    select:focus, input[type="text"]:focus {
+    select:focus {
       border-color: var(--accent);
     }
 
@@ -172,15 +162,6 @@
     button:hover {
       background: var(--card-hover);
       border-color: #3d465e;
-    }
-    button.primary {
-      background: var(--accent);
-      color: #0b0e14;
-      border-color: var(--accent);
-      font-weight: 600;
-    }
-    button.primary:hover {
-      filter: brightness(1.08);
     }
     button.small {
       padding: 3px 8px;
@@ -228,26 +209,6 @@
       flex-direction: column;
       gap: 8px;
       flex-shrink: 0;
-    }
-
-    .search-row {
-      display: flex;
-      flex-basis: 100%;
-      gap: 8px;
-    }
-
-    #query-input {
-      flex: 1;
-      min-width: 0;
-      padding: 7px 11px;
-      font-size: 13px;
-    }
-
-    .chips {
-      flex-basis: 100%;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
     }
 
     .chip {
@@ -495,24 +456,6 @@
       <!-- Left Pane: Monaco Editor -->
       <section class="pane left-pane" id="left-pane">
         <div class="pane-toolbar">
-          <div id="stats-badge" class="stats-badge">Loading database stats...</div>
-          <div class="search-row">
-            <input
-              type="text"
-              id="query-input"
-              aria-label="検索クエリ"
-              placeholder="クエリを入力（例: 行列の固有値 / @show / searchsorted）"
-            />
-            <button id="btn-search-query" class="primary">Search</button>
-          </div>
-          <div class="chips">
-            <button type="button" class="chip" data-q="関数のサンプルコードを出して">関数のサンプル</button>
-            <button type="button" class="chip" data-q="構造体のサンプルコードを出して">構造体のサンプル</button>
-            <button type="button" class="chip" data-q="マクロのサンプルコードを出して">マクロのサンプル</button>
-            <button type="button" class="chip" data-q="抽象型のサンプルコードを出して">抽象型のサンプル</button>
-            <button type="button" class="chip" data-q="行列の計算をする関数のサンプルコードを出して">行列・線形代数</button>
-            <button type="button" class="chip" data-q="日付を扱う構造体のサンプルコードを出して">日付・Dates</button>
-          </div>
           <span class="pane-title">Julia Editor</span>
           <div class="toolbar-group">
             <label class="toggle" title="Automatically search similar code as you type">
@@ -555,7 +498,7 @@
         </div>
 
         <div class="meta-bar" id="meta-bar" aria-live="polite">
-          <span>左のエディタにコードを書くか、上の検索バーからクエリを実行してください。</span>
+          <span>左のエディタにコードを入力してください。</span>
           <span id="timing-info"></span>
         </div>
 
@@ -582,7 +525,6 @@
     let abortController = null;
 
     const fallbackEl = document.getElementById('fallback-editor');
-    const queryInput = document.getElementById('query-input');
     const filterKind = document.getElementById('filter-kind');
     const filterPackage = document.getElementById('filter-package');
     const filterExported = document.getElementById('filter-exported');
@@ -590,7 +532,6 @@
     const resultsList = document.getElementById('results-list');
     const pagination = document.getElementById('pagination');
     const metaBar = document.getElementById('meta-bar');
-    const statsBadge = document.getElementById('stats-badge');
     let unicodeSymbols = {};
     fetch('/api/unicode')
       .then(response => {
@@ -798,16 +739,10 @@
       debounceTimer = setTimeout(() => runSearch(text, mode), 220);
     }
 
-    async function loadStats() {
+    async function loadPackages() {
       try {
         const res = await fetch('/api/stats');
         const data = await res.json();
-        const jver = (data.metadata && data.metadata.julia_version) ? `Julia ${data.metadata.julia_version}` : 'Julia';
-        const fnCnt = (data.by_kind && data.by_kind.function) || 0;
-        const stCnt = ((data.by_kind && data.by_kind.struct) || 0) + ((data.by_kind && data.by_kind.mutable_struct) || 0);
-        const mcCnt = (data.by_kind && data.by_kind.macro) || 0;
-        statsBadge.textContent = `${jver} · ${data.total.toLocaleString()} items (fn:${fnCnt.toLocaleString()} / struct:${stCnt.toLocaleString()} / macro:${mcCnt.toLocaleString()})`;
-
         // Populate package selector
         filterPackage.innerHTML = '<option value="all">Package: All</option>';
         for (const p of (data.packages || [])) {
@@ -817,7 +752,7 @@
           filterPackage.appendChild(opt);
         }
       } catch (err) {
-        statsBadge.textContent = 'Stats unavailable';
+        console.warn('Package list unavailable', err);
       }
     }
 
@@ -833,7 +768,7 @@
       if (!q && kind === 'all' && pkg === 'all' && !exportedOnly) {
         pagination.replaceChildren();
         metaBar.replaceChildren();
-        resultsList.innerHTML = '<div class="empty-state">コードを書くか、クエリを入力してください。</div>';
+        resultsList.innerHTML = '<div class="empty-state">左のエディタにコードを入力するか、検索条件を選んでください。</div>';
         return;
       }
 
@@ -1006,32 +941,13 @@
     });
 
     // Event wiring
-    document.getElementById('btn-search-query').addEventListener('click', () => {
-      runSearch(queryInput.value, 'auto');
-    });
-
-    queryInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
-        runSearch(queryInput.value, 'auto');
-      }
-    });
-
-    document.querySelectorAll('.chip[data-q]').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        const q = chip.getAttribute('data-q');
-        queryInput.value = q;
-        filterKind.value = 'all';
-        runSearch(q, 'text');
-      });
-    });
-
     document.getElementById('btn-search-editor').addEventListener('click', () => {
       runSearch(getEditorValue(), 'code');
     });
 
     document.getElementById('btn-search-selection').addEventListener('click', () => {
       const sel = getEditorSelection();
-      runSearch(sel || getEditorValue(), 'code');
+      runSearch(sel || getEditorValue(), 'auto');
     });
 
     filterKind.addEventListener('change', triggerActiveSearch);
@@ -1065,7 +981,7 @@
       document.body.style.userSelect = '';
     });
 
-    loadStats();
+    loadPackages();
     initMonaco();
   </script>
 </body>
