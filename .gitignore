@@ -1,0 +1,15 @@
+# Generated database and serialized sparse index (rebuild via scripts/build_db.jl)
+data/
+*.sqlite
+*.jls
+
+# Julia artifacts / coverage / manifest
+Manifest.toml
+*.jl.cov
+*.jl.*.cov
+*.jl.mem
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/

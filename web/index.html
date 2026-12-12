@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CodeZukan.jl — Julia Code Vector Search</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: #161922;
+      --card: #1c202c;
+      --card-hover: #222736;
+      --border: #2a3040;
+      --text: #e5e9f0;
+      --muted: #8b95a7;
+      --accent: #7aa2f7;
+      --accent-soft: rgba(122, 162, 247, 0.14);
+      --green: #73daca;
+      --purple: #bb9af7;
+      --amber: #e0af68;
+      --rose: #f7768e;
+      --cyan: #7dcfff;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      font-size: 13px;
+      overflow: hidden;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    /* Header */
+    header {
+      height: 48px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: 0.2px;
+    }
+
+    .brand-dots {
+      display: inline-flex;
+      gap: 3px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.g { background: #389826; }
+    .dot.r { background: #cb3c33; }
+    .dot.p { background: #9558b2; }
+
+    .subtitle {
+      font-weight: 400;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .stats-badge {
+      font-size: 11px;
+      color: var(--muted);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 10px;
+      white-space: nowrap;
+    }
+
+    /* Split workspace */
+    .workspace {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .pane {
+      display: flex;
+      flex-direction: column;
+      min-width: 280px;
+      min-height: 0;
+    }
+
+    .left-pane {
+      width: 48%;
+      background: #1e1e1e;
+    }
+
+    .splitter {
+      width: 5px;
+      background: var(--border);
+      cursor: col-resize;
+      flex-shrink: 0;
+      transition: background 0.15s;
+    }
+    .splitter:hover, .splitter.dragging {
+      background: var(--accent);
+    }
+
+    .right-pane {
+      flex: 1;
+      background: var(--bg);
+    }
+
+    /* Pane Toolbars */
+    .pane-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+
+    .toolbar-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pane-title {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--muted);
+    }
+
+    select, button, input[type="text"] {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 9px;
+      font-size: 12px;
+      font-family: inherit;
+      outline: none;
+    }
+    select:focus, input[type="text"]:focus {
+      border-color: var(--accent);
+    }
+
+    button {
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover {
+      background: var(--card-hover);
+      border-color: #3d465e;
+    }
+    button.primary {
+      background: var(--accent);
+      color: #0b0e14;
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+    button.primary:hover {
+      filter: brightness(1.08);
+    }
+    button.small {
+      padding: 3px 8px;
+      font-size: 11px;
+    }
+
+    label.toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    /* Monaco container */
+    #editor-container {
+      flex: 1;
+      min-height: 0;
+      position: relative;
+    }
+
+    #fallback-editor {
+      display: none;
+      width: 100%;
+      height: 100%;
+      background: #1e1e1e;
+      color: #d4d4d4;
+      border: none;
+      padding: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.5;
+      resize: none;
+      outline: none;
+    }
+
+    /* Search controls on Right Pane */
+    .search-box-wrap {
+      padding: 10px 12px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .search-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    #query-input {
+      flex: 1;
+      padding: 7px 11px;
+      font-size: 13px;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .chip {
+      font-size: 11px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .chip:hover {
+      color: var(--text);
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .chip.code-chip {
+      border-color: rgba(115, 218, 202, 0.35);
+      color: var(--green);
+    }
+
+    .filter-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .meta-bar {
+      padding: 6px 12px;
+      font-size: 11px;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: rgba(22, 25, 34, 0.6);
+      flex-shrink: 0;
+    }
+
+    .mode-pill {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 10px;
+      text-transform: uppercase;
+    }
+    .mode-pill.code { background: rgba(115, 218, 202, 0.16); color: var(--green); }
+    .mode-pill.text { background: rgba(122, 162, 247, 0.18); color: var(--accent); }
+
+    /* Results list */
+    #results-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .empty-state {
+      text-align: center;
+      color: var(--muted);
+      padding: 40px 20px;
+      line-height: 1.7;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      transition: border-color 0.15s;
+    }
+    .card:hover {
+      border-color: #3d4866;
+    }
+
+    .card-header {
+      padding: 9px 12px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      border-bottom: 1px solid rgba(42, 48, 64, 0.65);
+    }
+
+    .card-title-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+
+    .kind-badge {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .kind-function { background: rgba(122, 162, 247, 0.2); color: var(--accent); }
+    .kind-struct, .kind-mutable_struct { background: rgba(115, 218, 202, 0.2); color: var(--green); }
+    .kind-macro { background: rgba(187, 154, 247, 0.22); color: var(--purple); }
+    .kind-abstract_type, .kind-primitive_type { background: rgba(224, 175, 104, 0.2); color: var(--amber); }
+    .kind-const { background: rgba(139, 149, 167, 0.2); color: #c0caf5; }
+
+    .item-name {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .exported-badge {
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid rgba(115, 218, 202, 0.35);
+      color: var(--green);
+    }
+
+    .item-loc {
+      margin-top: 3px;
+      font-size: 11px;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    .score-box {
+      text-align: right;
+      flex-shrink: 0;
+    }
+
+    .score-val {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--cyan);
+    }
+
+    .score-sub {
+      font-size: 10px;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    .card-doc {
+      padding: 8px 12px;
+      font-size: 12px;
+      color: #b7c2d6;
+      background: rgba(15, 17, 23, 0.35);
+      border-bottom: 1px solid rgba(42, 48, 64, 0.5);
+      white-space: pre-wrap;
+      max-height: 92px;
+      overflow-y: auto;
+      line-height: 1.45;
+    }
+
+    .card-code-wrap {
+      position: relative;
+      background: #13161f;
+    }
+
+    .card-code {
+      margin: 0;
+      padding: 10px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.48;
+      color: #d8dee9;
+      overflow-x: auto;
+      white-space: pre;
+      max-height: 260px;
+      overflow-y: auto;
+    }
+    .card-code.expanded {
+      max-height: none;
+    }
+
+    .card-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 12px;
+      background: rgba(22, 25, 34, 0.65);
+      border-top: 1px solid rgba(42, 48, 64, 0.6);
+      gap: 8px;
+    }
+
+    .action-btns {
+      display: flex;
+      gap: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <span class="brand-dots">
+          <span class="dot g"></span><span class="dot r"></span><span class="dot p"></span>
+        </span>
+        <span>CodeZukan.jl</span>
+        <span class="subtitle">Julia Base + Stdlib Vector Search (No LLM)</span>
+      </div>
+      <div id="stats-badge" class="stats-badge">Loading database stats...</div>
+    </header>
+
+    <div class="workspace" id="workspace">
+      <!-- Left Pane: Monaco Editor -->
+      <section class="pane left-pane" id="left-pane">
+        <div class="pane-toolbar">
+          <div class="toolbar-group">
+            <span class="pane-title">Julia Editor</span>
+            <select id="starter-select" title="Load example code into editor">
+              <option value="">Load sample into editor...</option>
+              <option value="sum_fn">Function: array sum loop</option>
+              <option value="struct_pt">Struct: parametric type</option>
+              <option value="macro_time">Macro: expression wrapper</option>
+              <option value="sort_fn">Function: binary search</option>
+              <option value="clear">Clear editor</option>
+            </select>
+          </div>
+          <div class="toolbar-group">
+            <label class="toggle" title="Automatically search similar code as you type">
+              <input type="checkbox" id="live-sync" checked />
+              Live Suggest
+            </label>
+            <button id="btn-search-selection" class="small" title="Search using selected text in editor">Search Selection</button>
+            <button id="btn-search-editor" class="small primary" title="Find similar code for full editor content">Find Similar</button>
+          </div>
+        </div>
+        <div id="editor-container">
+          <textarea id="fallback-editor" spellcheck="false"></textarea>
+        </div>
+      </section>
+
+      <div class="splitter" id="splitter"></div>
+
+      <!-- Right Pane: Suggestions & Natural Language Search -->
+      <section class="pane right-pane" id="right-pane">
+        <div class="search-box-wrap">
+          <div class="search-row">
+            <input
+              type="text"
+              id="query-input"
+              placeholder="クエリを入力 (例: 構造体のサンプルコードを出して / マクロのサンプル / 行列の固有値 / searchsorted)"
+            />
+            <button id="btn-search-query" class="primary">Search</button>
+          </div>
+          <div class="chips">
+            <span class="chip" data-q="関数のサンプルコードを出して">関数のサンプル</span>
+            <span class="chip" data-q="構造体のサンプルコードを出して">構造体のサンプル</span>
+            <span class="chip" data-q="マクロのサンプルコードを出して">マクロのサンプル</span>
+            <span class="chip" data-q="抽象型のサンプルコードを出して">抽象型のサンプル</span>
+            <span class="chip" data-q="行列の計算をする関数のサンプルコードを出して">行列・線形代数</span>
+            <span class="chip" data-q="日付を扱う構造体のサンプルコードを出して">日付・Dates</span>
+            <span class="chip code-chip" id="chip-sync-editor">← エディタのコードで類似検索</span>
+          </div>
+          <div class="filter-row">
+            <select id="filter-kind">
+              <option value="all">Kind: All</option>
+              <option value="function">function</option>
+              <option value="struct">struct (all)</option>
+              <option value="mutable_struct">mutable_struct</option>
+              <option value="macro">macro</option>
+              <option value="abstract_type">abstract_type</option>
+              <option value="primitive_type">primitive_type</option>
+              <option value="const">const</option>
+            </select>
+            <select id="filter-package">
+              <option value="all">Package: All</option>
+            </select>
+            <label class="toggle">
+              <input type="checkbox" id="filter-exported" />
+              Exported only
+            </label>
+          </div>
+        </div>
+
+        <div class="meta-bar" id="meta-bar">
+          <span>左のエディタにコードを書くか、上の検索バーからクエリを実行してください。</span>
+          <span id="timing-info"></span>
+        </div>
+
+        <div id="results-list">
+          <div class="empty-state">
+            エディタでコードを書くと、Julia の Base / 標準ライブラリから類似したコードをリアルタイムにサジェストします。
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Monaco Editor AMD loader -->
+  <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/loader.js"></script>
+  <script>
+    const STARTERS = {
+      sum_fn: `function my_sum(xs::AbstractVector{T}) where {T<:Number}\n    acc = zero(T)\n    @inbounds for i in eachindex(xs)\n        acc += xs[i]\n    end\n    return acc\nend\n`,
+      struct_pt: `struct Point2D{T<:Real}\n    x::T\n    y::T\nend\n`,
+      macro_time: `macro my_assert(ex)\n    return :(\$(esc(ex)) ? nothing : error("Assertion failed"))\nend\n`,
+      sort_fn: `function binary_search(arr::AbstractVector, x)\n    lo = firstindex(arr)\n    hi = lastindex(arr)\n    while lo <= hi\n        mid = (lo + hi) >>> 1\n        if arr[mid] < x\n            lo = mid + 1\n        else\n            hi = mid - 1\n        end\n    end\n    return lo\nend\n`,
+      clear: ``
+    };
+
+    let editor = null;
+    let useFallback = false;
+    let debounceTimer = null;
+    let activeSource = 'editor'; // 'editor' or 'query'
+    let abortController = null;
+
+    const fallbackEl = document.getElementById('fallback-editor');
+    const queryInput = document.getElementById('query-input');
+    const filterKind = document.getElementById('filter-kind');
+    const filterPackage = document.getElementById('filter-package');
+    const filterExported = document.getElementById('filter-exported');
+    const liveSyncEl = document.getElementById('live-sync');
+    const resultsList = document.getElementById('results-list');
+    const metaBar = document.getElementById('meta-bar');
+    const statsBadge = document.getElementById('stats-badge');
+
+    function getEditorValue() {
+      if (editor) return editor.getValue();
+      return fallbackEl.value;
+    }
+
+    function setEditorValue(code) {
+      if (editor) {
+        editor.setValue(code);
+      } else {
+        fallbackEl.value = code;
+      }
+    }
+
+    function insertIntoEditor(code) {
+      if (editor) {
+        const sel = editor.getSelection();
+        editor.executeEdits('codezukan', [{
+          range: sel,
+          text: code + '\n',
+          forceMoveMarkers: true
+        }]);
+        editor.focus();
+      } else {
+        fallbackEl.value = (fallbackEl.value ? fallbackEl.value + '\n\n' : '') + code + '\n';
+        fallbackEl.focus();
+      }
+    }
+
+    function getEditorSelection() {
+      if (editor) {
+        const sel = editor.getSelection();
+        if (sel && !sel.isEmpty()) {
+          return editor.getModel().getValueInRange(sel);
+        }
+      } else {
+        const start = fallbackEl.selectionStart;
+        const end = fallbackEl.selectionEnd;
+        if (end > start) return fallbackEl.value.slice(start, end);
+      }
+      return '';
+    }
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function initFallbackEditor() {
+      if (editor) return;
+      useFallback = true;
+      fallbackEl.style.display = 'block';
+      fallbackEl.value = STARTERS.sum_fn;
+      fallbackEl.addEventListener('input', () => {
+        if (liveSyncEl.checked) {
+          activeSource = 'editor';
+          scheduleSearch(getEditorValue(), 'code');
+        }
+      });
+      runSearch(STARTERS.sum_fn, 'code');
+    }
+
+    function initMonaco() {
+      if (typeof require === 'undefined') {
+        initFallbackEditor();
+        return;
+      }
+      const fallbackTimeout = setTimeout(() => {
+        if (!editor) initFallbackEditor();
+      }, 4500);
+
+      try {
+        require.config({ paths: { vs: 'https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs' } });
+        require(['vs/editor/editor.main'], function () {
+          clearTimeout(fallbackTimeout);
+          editor = monaco.editor.create(document.getElementById('editor-container'), {
+            value: STARTERS.sum_fn,
+            language: 'julia',
+            theme: 'vs-dark',
+            automaticLayout: true,
+            fontSize: 13,
+            lineNumbers: 'on',
+            minimap: { enabled: false },
+            scrollBeyondLastLine: false,
+            tabSize: 4,
+            wordWrap: 'on',
+            padding: { top: 10, bottom: 10 }
+          });
+
+          editor.onDidChangeModelContent(() => {
+            if (liveSyncEl.checked) {
+              activeSource = 'editor';
+              scheduleSearch(editor.getValue(), 'code');
+            }
+          });
+
+          // Initial suggestion for starter code
+          runSearch(editor.getValue(), 'code');
+        }, function () {
+          clearTimeout(fallbackTimeout);
+          initFallbackEditor();
+        });
+      } catch (_) {
+        clearTimeout(fallbackTimeout);
+        initFallbackEditor();
+      }
+    }
+
+    function scheduleSearch(text, mode = 'auto') {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => runSearch(text, mode), 220);
+    }
+
+    async function loadStats() {
+      try {
+        const res = await fetch('/api/stats');
+        const data = await res.json();
+        const jver = (data.metadata && data.metadata.julia_version) ? `Julia ${data.metadata.julia_version}` : 'Julia';
+        const fnCnt = (data.by_kind && data.by_kind.function) || 0;
+        const stCnt = ((data.by_kind && data.by_kind.struct) || 0) + ((data.by_kind && data.by_kind.mutable_struct) || 0);
+        const mcCnt = (data.by_kind && data.by_kind.macro) || 0;
+        statsBadge.textContent = `${jver} · ${data.total.toLocaleString()} items (fn:${fnCnt.toLocaleString()} / struct:${stCnt.toLocaleString()} / macro:${mcCnt.toLocaleString()})`;
+
+        // Populate package selector
+        filterPackage.innerHTML = '<option value="all">Package: All</option>';
+        for (const p of (data.packages || [])) {
+          const opt = document.createElement('option');
+          opt.value = p.name;
+          opt.textContent = `${p.name} (${p.count.toLocaleString()})`;
+          filterPackage.appendChild(opt);
+        }
+      } catch (err) {
+        statsBadge.textContent = 'Stats unavailable';
+      }
+    }
+
+    async function runSearch(queryText, mode = 'auto') {
+      const q = (queryText || '').trim();
+      const kind = filterKind.value;
+      const pkg = filterPackage.value;
+      const exportedOnly = filterExported.checked;
+
+      if (!q && kind === 'all' && pkg === 'all') {
+        resultsList.innerHTML = '<div class="empty-state">コードを書くか、クエリを入力してください。</div>';
+        return;
+      }
+
+      if (abortController) abortController.abort();
+      abortController = new AbortController();
+
+      try {
+        const res = await fetch('/api/search', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: abortController.signal,
+          body: JSON.stringify({
+            query: q,
+            topk: 12,
+            kind: kind,
+            package: pkg,
+            mode: mode,
+            exported_only: exportedOnly
+          })
+        });
+        const data = await res.json();
+        renderResults(data);
+      } catch (err) {
+        if (err.name === 'AbortError') return;
+        resultsList.innerHTML = `<div class="empty-state">Search error: ${escapeHtml(String(err))}</div>`;
+      }
+    }
+
+    function renderResults(data) {
+      const results = data.results || [];
+      const pq = data.parsed_query || {};
+      const modeClass = pq.mode === 'code' ? 'code' : 'text';
+
+      const details = [];
+      if (pq.kinds && pq.kinds.length) details.push(`kind=[${pq.kinds.join(', ')}]`);
+      if (pq.packages && pq.packages.length) details.push(`pkg=[${pq.packages.join(', ')}]`);
+      if (pq.sample_intent) details.push('sample_intent');
+      if (pq.expanded_terms && pq.expanded_terms.length) {
+        details.push(`terms=[${pq.expanded_terms.slice(0, 6).join(', ')}]`);
+      }
+
+      metaBar.innerHTML = `
+        <span>
+          <span class="mode-pill ${modeClass}">${escapeHtml(pq.mode || 'auto')}</span>
+          &nbsp;<strong>${results.length}</strong> suggestions
+          ${details.length ? `&nbsp;·&nbsp;${escapeHtml(details.join(' · '))}` : ''}
+        </span>
+        <span>${data.elapsed_ms ?? '-'} ms</span>
+      `;
+
+      if (results.length === 0) {
+        resultsList.innerHTML = '<div class="empty-state">一致するコードが見つかりませんでした。フィルタを緩めるか別のキーワードを試してください。</div>';
+        return;
+      }
+
+      resultsList.innerHTML = '';
+      results.forEach((r) => {
+        const card = document.createElement('article');
+        card.className = 'card';
+
+        const kindClass = `kind-${r.kind}`;
+        const lines = (r.source || '').split('\n');
+        const isLong = lines.length > 16;
+
+        card.innerHTML = `
+          <div class="card-header">
+            <div>
+              <div class="card-title-row">
+                <span class="kind-badge ${kindClass}">${escapeHtml(r.kind)}</span>
+                <span class="item-name">${escapeHtml(r.name)}</span>
+                ${r.is_exported ? '<span class="exported-badge">exported</span>' : ''}
+              </div>
+              <div class="item-loc">${escapeHtml(r.package)} · ${escapeHtml(r.filepath)}:${r.line_start}-${r.line_end} (${r.loc} lines)</div>
+            </div>
+            <div class="score-box">
+              <div class="score-val">${Number(r.score).toFixed(3)}</div>
+              <div class="score-sub">tok:${Number(r.token_score).toFixed(2)} ast:${Number(r.ast_score).toFixed(2)} doc:${Number(r.doc_score).toFixed(2)}</div>
+            </div>
+          </div>
+          ${r.docstring ? `<div class="card-doc">${escapeHtml(r.docstring)}</div>` : ''}
+          <div class="card-code-wrap">
+            <pre class="card-code">${escapeHtml(r.source)}</pre>
+          </div>
+          <div class="card-actions">
+            <div>
+              ${isLong ? '<button class="small btn-toggle-expand">Expand full code</button>' : ''}
+            </div>
+            <div class="action-btns">
+              <button class="small btn-copy">Copy</button>
+              <button class="small btn-insert">Insert → Editor</button>
+              <button class="small btn-replace">Replace Editor</button>
+            </div>
+          </div>
+        `;
+
+        const pre = card.querySelector('.card-code');
+        const toggleBtn = card.querySelector('.btn-toggle-expand');
+        if (toggleBtn) {
+          toggleBtn.addEventListener('click', () => {
+            const expanded = pre.classList.toggle('expanded');
+            toggleBtn.textContent = expanded ? 'Collapse' : 'Expand full code';
+          });
+        }
+
+        card.querySelector('.btn-copy').addEventListener('click', async (e) => {
+          try {
+            await navigator.clipboard.writeText(r.source);
+            e.target.textContent = 'Copied!';
+            setTimeout(() => { e.target.textContent = 'Copy'; }, 1200);
+          } catch (_) {}
+        });
+
+        card.querySelector('.btn-insert').addEventListener('click', () => {
+          insertIntoEditor(r.source);
+        });
+
+        card.querySelector('.btn-replace').addEventListener('click', () => {
+          setEditorValue(r.source);
+        });
+
+        resultsList.appendChild(card);
+      });
+    }
+
+    function triggerActiveSearch() {
+      if (activeSource === 'query' && queryInput.value.trim()) {
+        runSearch(queryInput.value, 'auto');
+      } else {
+        runSearch(getEditorValue(), 'code');
+      }
+    }
+
+    // Event wiring
+    document.getElementById('btn-search-query').addEventListener('click', () => {
+      activeSource = 'query';
+      runSearch(queryInput.value, 'auto');
+    });
+
+    queryInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        activeSource = 'query';
+        runSearch(queryInput.value, 'auto');
+      }
+    });
+
+    document.querySelectorAll('.chip[data-q]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const q = chip.getAttribute('data-q');
+        queryInput.value = q;
+        activeSource = 'query';
+        filterKind.value = 'all';
+        runSearch(q, 'text');
+      });
+    });
+
+    document.getElementById('chip-sync-editor').addEventListener('click', () => {
+      activeSource = 'editor';
+      runSearch(getEditorValue(), 'code');
+    });
+
+    document.getElementById('btn-search-editor').addEventListener('click', () => {
+      activeSource = 'editor';
+      runSearch(getEditorValue(), 'code');
+    });
+
+    document.getElementById('btn-search-selection').addEventListener('click', () => {
+      const sel = getEditorSelection();
+      activeSource = 'editor';
+      runSearch(sel || getEditorValue(), 'code');
+    });
+
+    document.getElementById('starter-select').addEventListener('change', (e) => {
+      const key = e.target.value;
+      if (key && key in STARTERS) {
+        setEditorValue(STARTERS[key]);
+        activeSource = 'editor';
+        if (STARTERS[key]) runSearch(STARTERS[key], 'code');
+      }
+      e.target.value = '';
+    });
+
+    filterKind.addEventListener('change', triggerActiveSearch);
+    filterPackage.addEventListener('change', triggerActiveSearch);
+    filterExported.addEventListener('change', triggerActiveSearch);
+
+    // Draggable vertical splitter
+    const splitter = document.getElementById('splitter');
+    const leftPane = document.getElementById('left-pane');
+    const workspace = document.getElementById('workspace');
+    let isDragging = false;
+
+    splitter.addEventListener('mousedown', () => {
+      isDragging = true;
+      splitter.classList.add('dragging');
+      document.body.style.userSelect = 'none';
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!isDragging) return;
+      const rect = workspace.getBoundingClientRect();
+      const pct = ((e.clientX - rect.left) / rect.width) * 100;
+      const clamped = Math.max(25, Math.min(72, pct));
+      leftPane.style.width = clamped + '%';
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (!isDragging) return;
+      isDragging = false;
+      splitter.classList.remove('dragging');
+      document.body.style.userSelect = '';
+    });
+
+    loadStats();
+    initMonaco();
+  </script>
+</body>
+</html>
